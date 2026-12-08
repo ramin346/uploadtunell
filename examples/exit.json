@@ -1,0 +1,12 @@
+{
+  "role": "exit",
+  "public_listen": ":443",
+  "public_cert": "/etc/letsencrypt/live/down.example.org/fullchain.pem",
+  "public_key": "/etc/letsencrypt/live/down.example.org/privkey.pem",
+  "paths": ["/connect/shop"],
+  "backhaul_listen": ":9443",
+  "backhaul_cert": "/etc/uploadtunell/backhaul.pem",
+  "backhaul_key": "/etc/uploadtunell/backhaul.key",
+  "ca_cert": "/etc/uploadtunell/ca.pem",
+  "xray_address": "127.0.0.1:19101"
+}
