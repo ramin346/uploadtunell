@@ -1,4 +1,5 @@
 /uploadtunell
+/private-pair/
 *.key
 *.pem
 .env
