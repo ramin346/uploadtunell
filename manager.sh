@@ -184,10 +184,10 @@ EOF
  echo 'TCP/WS transports do not provide independent TLS encryption. Preserve Xray TLS/REALITY.'
 }
 while true; do
- printf '\n\033[1;36m========================================\n           UPLOADTUNELL PRO\n========================================\033[0m\n'
- printf '\n\033[1;32m BACKHAUL\033[0m\n  1) Create tunnel (multi-port)\n  2) Add ports to existing tunnel\n  3) Delete tunnel\n  4) Restart tunnel\n  5) Stop tunnel\n  6) Start tunnel\n  7) Recent logs\n  8) Live logs\n  9) Install / update binary\n 10) Generate token\n'
- printf '\n\033[1;34m SSH\033[0m\n 11) Create SSH tunnel\n 12) Restart SSH tunnel\n 13) Delete SSH tunnel\n'
- printf '\n\033[1;33m TOOLS\033[0m\n 14) All tunnel status\n 15) Network diagnostics\n 16) Listening ports\n 17) Install dependencies\n 18) Smart tunnel benchmark\n 19) Update script\n  0) Exit\n\n'
+ printf '\n\033[1;36m========== UPLOADTUNELL PRO ==========\033[0m\n'
+ printf '\n BACKHAUL\n  1) Create tunnel\n  2) Add config ports\n  3) Delete tunnel\n  4) Restart tunnel\n  5) Stop tunnel\n  6) Start tunnel\n  7) Recent logs\n  8) Live logs\n  9) Install / update binary\n 10) Generate token\n'
+ printf '\n SSH\n 11) Create SSH tunnel\n 12) Restart SSH tunnel\n 13) Delete SSH tunnel\n'
+ printf '\n TOOLS\n 14) All tunnel status\n 15) Network diagnostics\n 16) Listening ports\n 17) Install dependencies\n 18) Smart tunnel benchmark\n 19) WireGuard manager\n 20) Update script\n  0) Exit\n'
  read -rp 'Option: ' choice
  case "$choice" in
  11)
@@ -251,8 +251,9 @@ EOF
   fi ;;
  2) manage_service add || echo "Port update failed" ;;
  18) bash "$repo/benchmark.sh" || echo "Benchmark incomplete" ;;
- 19) git -C "$repo" pull --ff-only origin main && exec bash "$repo/manager.sh" ;;
+ 20) git -C "$repo" pull --ff-only origin main && exec bash "$repo/manager.sh" ;;
  2) manage_service add || echo "Port update failed" ;;
+ 19) bash "$repo/wireguard.sh" || echo 'WireGuard manager failed' ;;
  0) exit ;;
  *) echo 'Invalid option' ;;
  esac
@@ -440,7 +441,7 @@ EOF
    systemctl daemon-reload
    echo 'Local service removed. Revoke its SSH public key on the remote server if no longer needed.'
   fi ;;
- 18) git -C "$repo" pull --ff-only origin main && exec bash "$repo/manager.sh" ;;
+ 20) git -C "$repo" pull --ff-only origin main && exec bash "$repo/manager.sh" ;;
  0) exit ;;
  *) echo 'Invalid option' ;;
  esac
