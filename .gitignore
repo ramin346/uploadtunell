@@ -1,0 +1,6 @@
+/uploadtunell
+*.key
+*.pem
+.env
+*.log
+.DS_Store
