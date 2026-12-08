@@ -19,6 +19,7 @@ import (
 )
 type Config struct {
  Role string `json:"role"`
+ Mode string `json:"mode,omitempty"`
  PublicListen string `json:"public_listen"`
  PublicCert string `json:"public_cert"`
  PublicKey string `json:"public_key"`
@@ -34,6 +35,7 @@ type Config struct {
  XrayAddress string `json:"xray_address,omitempty"`
 }
 func (c Config) Validate() error {
+ if c.Mode!="" && c.Mode!="split" && c.Mode!="full" {return errors.New("mode must be split or full")}
  if c.Role!="upload" && c.Role!="exit" {return errors.New("role must be upload or exit")}
  if c.PublicListen=="" || c.PublicCert=="" || c.PublicKey=="" || c.CACert=="" {return errors.New("public listen, cert/key, and CA are required")}
  if len(c.Paths)==0 {return errors.New("at least one allowed XHTTP path is required")}
@@ -62,7 +64,7 @@ func handler(paths []string,method string,target *url.URL,transport http.RoundTr
  proxy.ErrorHandler=func(w http.ResponseWriter,r *http.Request,err error){logger.Warn("upstream failure","err",err.Error());http.Error(w,"upstream unavailable",http.StatusBadGateway)}
  return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if !Allowed(paths,r.URL.Path){http.NotFound(w,r);return}
-  if r.Method!=method{w.Header().Set("Allow",method);http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
+  if r.Method!=method && !(method=="GET, POST" && (r.Method==http.MethodGet || r.Method==http.MethodPost)){w.Header().Set("Allow",method);http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
   proxy.ServeHTTP(w,r)
  })
 }
@@ -73,6 +75,8 @@ func Run(ctx context.Context,c Config,logger *slog.Logger)error{
  if err:=c.Validate();err!=nil{return err}
  pool,err:=loadCA(c.CACert);if err!=nil{return err}
  publicTLS:=&tls.Config{MinVersion:tls.VersionTLS12,NextProtos:[]string{"h2","http/1.1"}}
+ method:=http.MethodPost
+ if c.Mode=="full"{method="GET, POST"}
  var servers []*http.Server
  if c.Role=="upload"{
   cert,err:=tls.LoadX509KeyPair(c.ClientCert,c.ClientKey);if err!=nil{return err}
@@ -84,13 +88,13 @@ func Run(ctx context.Context,c Config,logger *slog.Logger)error{
    },
   }
   target,_:=url.Parse("https://"+c.BackhaulName)
-  servers=append(servers,server(c.PublicListen,handler(c.Paths,http.MethodPost,target,transport,logger),publicTLS))
+  servers=append(servers,server(c.PublicListen,handler(c.Paths,method,target,transport,logger),publicTLS))
  }else{
   backhaulTLS:=&tls.Config{MinVersion:tls.VersionTLS12,ClientAuth:tls.RequireAndVerifyClientCert,ClientCAs:pool,NextProtos:[]string{"h2","http/1.1"}}
   target,_:=url.Parse("http://"+c.XrayAddress)
   transport:=&http.Transport{MaxIdleConns:256,MaxIdleConnsPerHost:128,IdleConnTimeout:90*time.Second,DisableCompression:true}
   servers=append(servers,
-   server(c.BackhaulListen,handler(c.Paths,http.MethodPost,target,transport,logger),backhaulTLS),
+   server(c.BackhaulListen,handler(c.Paths,method,target,transport,logger),backhaulTLS),
    server(c.PublicListen,handler(c.Paths,http.MethodGet,target,transport,logger),publicTLS),
   )
  }
