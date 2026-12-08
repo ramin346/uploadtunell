@@ -62,11 +62,29 @@ manage_service(){
   [[ "$yes" == y ]] || return 0
   backup=$(mktemp "$dir/config.backup.XXXXXX") || return 1
   cp -p "$dir/config.toml" "$backup" || return 1
-  python3 - "$dir/config.toml" "$raw" <<'PY'
+  if ! python3 - "$dir/config.toml" "$raw" <<'PY'
 import sys,re,json,os,tempfile
 path,raw=sys.argv[1:]
 with open(path) as f: data=f.read()
-m=re.search(r'^ports\s*=\s*(\[[^\n]*\])\s* journalctl -u "$unit" -n 50 -f;;
+m=re.search(r'^ports[ \t]*=[ \t]*(\[[^\n]*\])[ \t]*$',data,re.M)
+if not m: sys.exit("Unsupported ports format")
+ports=json.loads(m.group(1))
+used={int(x.split("=")[0]) for x in ports}
+for p in dict.fromkeys(map(int,raw.split(","))):
+    if p in used: sys.exit("Port already configured: "+str(p))
+    ports.append(f"{p}=127.0.0.1:{p}")
+fd,tmp=tempfile.mkstemp(dir=os.path.dirname(path))
+with os.fdopen(fd,"w") as f: f.write(data[:m.start()]+"ports = "+json.dumps(ports)+data[m.end():])
+os.replace(tmp,path)
+PY
+  then rm -f "$backup"; return 1; fi
+  if systemctl restart "$unit" && sleep 3 && systemctl is-active --quiet "$unit"; then
+   echo "Ports added. Backup: $backup"
+  else
+   cp -p "$backup" "$dir/config.toml"; systemctl restart "$unit" || true
+   echo 'Restart failed; previous config restored'; return 1
+  fi;;
+ logs) journalctl -u "$unit" -n 50 -f;;
  restart|stop|start) systemctl "$action" "$unit";;
  remove)
   read -rp "Delete $unit and its local config? [y/N]: " yes
@@ -169,7 +187,7 @@ while true; do
  printf '\n\033[1;36m========================================\n           UPLOADTUNELL PRO\n========================================\033[0m\n'
  printf '\n\033[1;32m BACKHAUL\033[0m\n  1) Create tunnel (multi-port)\n  2) Add ports to existing tunnel\n  3) Delete tunnel\n  4) Restart tunnel\n  5) Stop tunnel\n  6) Start tunnel\n  7) Recent logs\n  8) Live logs\n  9) Install / update binary\n 10) Generate token\n'
  printf '\n\033[1;34m SSH\033[0m\n 11) Create SSH tunnel\n 12) Restart SSH tunnel\n 13) Delete SSH tunnel\n'
- printf '\n\033[1;33m TOOLS\033[0m\n 14) All tunnel status\n 15) Network diagnostics\n 16) Listening ports\n 17) Install dependencies\n 18) Update script\n  0) Exit\n\n'
+ printf '\n\033[1;33m TOOLS\033[0m\n 14) All tunnel status\n 15) Network diagnostics\n 16) Listening ports\n 17) Install dependencies\n 18) Smart tunnel benchmark\n 19) Update script\n  0) Exit\n\n'
  read -rp 'Option: ' choice
  case "$choice" in
  11)
@@ -231,7 +249,9 @@ EOF
    systemctl daemon-reload
    echo 'Local service removed. Revoke its SSH public key on the remote server if no longer needed.'
   fi ;;
- 18) git -C "$repo" pull --ff-only origin main && exec bash "$repo/manager.sh" ;;
+ 2) manage_service add || echo "Port update failed" ;;
+ 18) bash "$repo/benchmark.sh" || echo "Benchmark incomplete" ;;
+ 19) git -C "$repo" pull --ff-only origin main && exec bash "$repo/manager.sh" ;;
  2) manage_service add || echo "Port update failed" ;;
  0) exit ;;
  *) echo 'Invalid option' ;;
@@ -412,7 +432,7 @@ EOF
   valid_port "$lp" || continue
   lp=$((10#$lp)); unit="uploadtunell-tcp-$lp"
   [[ -f /etc/systemd/system/$unit.service ]] || { echo 'Not found'; continue; }
-  if [[ "$choice" == 3 ]]; then systemctl restart "$unit"; else
+  if [[ "$choice" == 12 ]]; then systemctl restart "$unit"; else
    read -rp 'Remove this tunnel? [y/N] ' confirm
    [[ "$confirm" == y ]] || continue
    systemctl disable --now "$unit"
