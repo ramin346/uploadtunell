@@ -21,11 +21,36 @@ install_backhaul(){
  echo 'Backhaul installed. Existing services are not restarted automatically.'
 }
 manage_service(){
- local action="$1" unit
- systemctl list-unit-files 'uploadtunell-backhaul-*' --no-pager
- read -rp 'Exact service name (including .service): ' unit
- [[ "$unit" =~ ^uploadtunell-backhaul-[0-9]+-(server|client)\.service$ && -f "/etc/systemd/system/$unit" ]] || return 1
- case "$action" in logs) journalctl -u "$unit" -n 50 -f;; restart|stop|start) systemctl "$action" "$unit";; remove) read -rp 'Remove service? Config retained [y/N]: ' yes; [[ "$yes" == y ]] || return 0; systemctl disable --now "$unit" && rm "/etc/systemd/system/$unit" && systemctl daemon-reload;; esac
+ local action="$1" unit n i cp role dir yes
+ local -a units=()
+ local f
+ shopt -s nullglob
+ for f in /etc/systemd/system/uploadtunell-backhaul-*.service; do
+  unit=${f##*/}
+  [[ "$unit" =~ ^uploadtunell-backhaul-[0-9]+-(server|client)\.service$ ]] && units+=("$unit")
+ done
+ shopt -u nullglob
+ (("${#units[@]}" > 0)) || { echo 'No Backhaul tunnels found'; return 0; }
+ for i in "${!units[@]}"; do
+  unit=${units[$i]}
+  echo "$((i+1))) $unit [$(systemctl is-active "$unit" || true)]"
+  dir="/etc/uploadtunell/${unit#uploadtunell-}"; dir=${dir%.service}
+  grep -E '^(ports|remote_addr|transport) =' "$dir/config.toml" 2>/dev/null || true
+ done
+ read -rp 'Select tunnel number (0 to cancel): ' n
+ [[ "$n" =~ ^[0-9]{1,5}$ ]] || return 1
+ n=$((10#$n)); ((n>0 && n<=${#units[@]})) || return 0
+ unit=${units[n-1]}
+ dir="/etc/uploadtunell/${unit#uploadtunell-}"; dir=${dir%.service}
+ case "$action" in
+ logs) journalctl -u "$unit" -n 50 -f;;
+ restart|stop|start) systemctl "$action" "$unit";;
+ remove)
+  read -rp "Delete $unit and its local config? [y/N]: " yes
+  [[ "$yes" == y ]] || return 0
+  systemctl disable --now "$unit" && rm -- "/etc/systemd/system/$unit" && rm -f -- "$dir/config.toml" && { rmdir "$dir" 2>/dev/null || true; } && systemctl daemon-reload || return 1
+  echo 'Local tunnel deleted. Repeat on the other server if needed.';;
+ esac
 }
 diagnostics(){
  read -rp 'Peer IPv4: ' ip
@@ -116,7 +141,10 @@ EOF
  echo 'TCP/WS transports do not provide independent TLS encryption. Preserve Xray TLS/REALITY.'
 }
 while true; do
- printf '\n\033[1;36m========== UPLOADTUNELL PRO ==========\033[0m\n1) SSH tunnel\n2) Status (all tunnels)\n3) Restart SSH\n4) Remove SSH\n5) Update script\n6) Network diagnostics\n7) Configure Backhaul\n8) Backhaul logs\n9) Install dependencies\n10) Install / update Backhaul binary\n11) Generate shared token\n12) Restart Backhaul\n13) Stop Backhaul\n14) Start Backhaul\n15) Remove Backhaul service\n16) Live logs\n17) Listening ports\n0) Exit\n'
+ printf '\n\033[1;36m========================================\n           UPLOADTUNELL PRO\n========================================\033[0m\n'
+ printf '\n\033[1;32m BACKHAUL\033[0m\n  7) Create tunnel (multi-port)\n 15) Delete tunnel\n 12) Restart tunnel\n 13) Stop tunnel\n 14) Start tunnel\n  8) Recent logs\n 16) Live logs\n 10) Install / update binary\n 11) Generate token\n'
+ printf '\n\033[1;34m SSH\033[0m\n  1) Create SSH tunnel\n  3) Restart SSH tunnel\n  4) Delete SSH tunnel\n'
+ printf '\n\033[1;33m TOOLS\033[0m\n  2) All tunnel status\n  6) Network diagnostics\n 17) Listening ports\n  9) Install dependencies\n  5) Update script\n  0) Exit\n\n'
  read -rp 'Option: ' choice
  case "$choice" in
  1)
