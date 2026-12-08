@@ -61,20 +61,34 @@ backhaul_config(){
  binary=/usr/local/lib/uploadtunell/backhaul
  [[ -x "$binary" ]] || install_backhaul || return 1
  if [[ "$role" == server ]]; then
-  read -rp 'Public listening port: ' lp; read -rp 'Foreign Xray port: ' rp
-  valid_port "$lp" && valid_port "$rp" || return 1
-  lp=$((10#$lp)); rp=$((10#$rp))
-  [[ "$lp" != "$cp" ]] || return 1
-  for p in "$lp" "$cp"; do
+  echo 'Config ports: same port on Iran and foreign Xray.'
+  read -rp 'Config ports (comma separated, e.g. 15621,443,8443): ' rawports
+  rawports=${rawports// /}
+  [[ "$rawports" =~ ^[0-9]+(,[0-9]+)*$ ]] || { echo 'Invalid port list'; return 1; }
+  IFS=, read -ra config_ports <<< "$rawports"
+  declare -A seen=()
+  mappings=()
+  for p in "${config_ports[@]}"; do
+   valid_port "$p" || { echo "Invalid port: $p"; return 1; }
+   p=$((10#$p))
+   [[ "$p" != "$cp" && -z "${seen[$p]:-}" ]] || { echo "Duplicate or control port: $p"; return 1; }
+   seen[$p]=1
+   mappings+=("\"$p=127.0.0.1:$p\"")
+  done
+  for p in "$cp" "${!seen[@]}"; do
    if ss -H -lnt "sport = :$p" | grep -q .; then echo "Port $p busy"; return 1; fi
   done
+  portlist=$(IFS=,; echo "${mappings[*]}")
+  echo "Config port mappings: $portlist"
+  read -rp 'Create tunnel with these ports? [y/N]: ' confirm
+  [[ "$confirm" == y ]] || return 1
  fi
  umask 077; mkdir -p "$dir"
  {
  echo "[$role]"
  if [[ "$role" == server ]]; then
   echo "bind_addr = \"0.0.0.0:$cp\""
-  echo "ports = [\"$lp=127.0.0.1:$rp\"]"
+  echo "ports = [$portlist]"
   echo 'heartbeat = 40'
  else
   echo "remote_addr = \"$ip:$cp\""
