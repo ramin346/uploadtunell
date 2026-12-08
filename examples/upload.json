@@ -1,0 +1,12 @@
+{
+  "role": "upload",
+  "public_listen": ":443",
+  "public_cert": "/etc/letsencrypt/live/up.example.org/fullchain.pem",
+  "public_key": "/etc/letsencrypt/live/up.example.org/privkey.pem",
+  "paths": ["/connect/shop"],
+  "backhaul_address": "203.0.113.20:9443",
+  "backhaul_name": "backhaul.internal",
+  "ca_cert": "/etc/uploadtunell/ca.pem",
+  "client_cert": "/etc/uploadtunell/upload-client.pem",
+  "client_key": "/etc/uploadtunell/upload-client.key"
+}
