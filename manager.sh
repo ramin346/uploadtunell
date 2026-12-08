@@ -4,6 +4,29 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 repo="$PWD"
 valid_port(){ [[ "$1" =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 )); }
+install_backhaul(){
+ local arch tmp asset url
+ case "$(uname -m)" in x86_64) arch=amd64;; aarch64|arm64) arch=arm64;; *) echo 'Unsupported architecture'; return 1;; esac
+ for cmd in curl python3 tar; do command -v "$cmd" >/dev/null || { echo "Missing $cmd; install dependencies via option 9"; return 1; }; done
+ tmp=$(mktemp -d) || return 1
+ asset="backhaul_linux_$arch.tar.gz"
+ url=$(curl -fsSL --max-time 30 https://api.github.com/repos/Musixal/Backhaul/releases/latest | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(a["browser_download_url"] for a in d["assets"] if a["name"]==sys.argv[1]))' "$asset") || { rm -rf "$tmp"; return 1; }
+ [[ "$url" == https://github.com/Musixal/Backhaul/releases/download/* || "$url" == https://github.com/musixal/backhaul/releases/download/* ]] || { rm -rf "$tmp"; return 1; }
+ echo "Official release: $url"
+ curl -fL --max-time 180 "$url" -o "$tmp/archive.tar.gz" && tar -xOzf "$tmp/archive.tar.gz" backhaul > "$tmp/backhaul" || { rm -rf "$tmp"; echo 'Download/extraction failed'; return 1; }
+ chmod 755 "$tmp/backhaul"
+ install -d /usr/local/lib/uploadtunell
+ install -m 755 "$tmp/backhaul" /usr/local/lib/uploadtunell/backhaul.new && mv /usr/local/lib/uploadtunell/backhaul.new /usr/local/lib/uploadtunell/backhaul || { rm -rf "$tmp"; return 1; }
+ rm -rf "$tmp"
+ echo 'Backhaul installed. Existing services are not restarted automatically.'
+}
+manage_service(){
+ local action="$1" unit
+ systemctl list-unit-files 'uploadtunell-backhaul-*' --no-pager
+ read -rp 'Exact service name (including .service): ' unit
+ [[ "$unit" =~ ^uploadtunell-backhaul-[0-9]+-(server|client)\.service$ && -f "/etc/systemd/system/$unit" ]] || return 1
+ case "$action" in logs) journalctl -u "$unit" -n 50 -f;; restart|stop|start) systemctl "$action" "$unit";; remove) read -rp 'Remove service? Config retained [y/N]: ' yes; [[ "$yes" == y ]] || return 0; systemctl disable --now "$unit" && rm "/etc/systemd/system/$unit" && systemctl daemon-reload;; esac
+}
 diagnostics(){
  read -rp 'Peer IPv4: ' ip
  [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
@@ -35,8 +58,8 @@ backhaul_config(){
  dir="/etc/uploadtunell/backhaul-$cp-$role"
  unit="uploadtunell-backhaul-$cp-$role"
  [[ ! -e "$dir" && ! -e "/etc/systemd/system/$unit.service" ]] || { echo 'Already exists'; return 1; }
- read -rp 'Path to trusted installed Backhaul executable: ' binary
- [[ "$binary" =~ ^/[a-zA-Z0-9_./-]+$ && -x "$binary" ]] || return 1
+ binary=/usr/local/lib/uploadtunell/backhaul
+ [[ -x "$binary" ]] || install_backhaul || return 1
  if [[ "$role" == server ]]; then
   read -rp 'Public listening port: ' lp; read -rp 'Foreign Xray port: ' rp
   valid_port "$lp" && valid_port "$rp" || return 1
@@ -79,7 +102,7 @@ EOF
  echo 'TCP/WS transports do not provide independent TLS encryption. Preserve Xray TLS/REALITY.'
 }
 while true; do
- printf '\n\033[1;36m========== UPLOADTUNELL PRO ==========\033[0m\n1) SSH tunnel\n2) Status (all tunnels)\n3) Restart SSH\n4) Remove SSH\n5) Update script\n6) Network diagnostics\n7) Configure Backhaul\n8) Backhaul logs\n0) Exit\n'
+ printf '\n\033[1;36m========== UPLOADTUNELL PRO ==========\033[0m\n1) SSH tunnel\n2) Status (all tunnels)\n3) Restart SSH\n4) Remove SSH\n5) Update script\n6) Network diagnostics\n7) Configure Backhaul\n8) Backhaul logs\n9) Install dependencies\n10) Install / update Backhaul binary\n11) Generate shared token\n12) Restart Backhaul\n13) Stop Backhaul\n14) Start Backhaul\n15) Remove Backhaul service\n16) Live logs\n17) Listening ports\n0) Exit\n'
  read -rp 'Option: ' choice
  case "$choice" in
  1)
@@ -119,6 +142,15 @@ EOF
  6) diagnostics || echo 'Diagnostics incomplete' ;;
  7) backhaul_config || echo 'Configuration incomplete' ;;
  8) journalctl -u 'uploadtunell-backhaul-*' -n 80 --no-pager ;;
+ 9) apt-get update && apt-get install -y curl python3 tar openssl iputils-ping iproute2 openssh-client || echo 'Dependency installation failed' ;;
+ 10) install_backhaul || echo 'Installation failed' ;;
+ 11) openssl rand -hex 32 ;;
+ 12) manage_service restart || true ;;
+ 13) manage_service stop || true ;;
+ 14) manage_service start || true ;;
+ 15) manage_service remove || true ;;
+ 16) manage_service logs || true ;;
+ 17) ss -lntup ;;
  3|4)
   read -rp 'Local tunnel port: ' lp
   valid_port "$lp" || continue
